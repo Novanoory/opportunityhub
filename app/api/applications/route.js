@@ -1,0 +1,10 @@
+import mongoose from "mongoose";
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth";
+import connectToDatabase from "@/lib/mongodb";
+import Application from "@/models/Application";
+import Opportunity from "@/models/Opportunity";
+
+export const runtime = "nodejs";
+export async function GET() { try { const user = await getCurrentUser(); if (!user) return NextResponse.json({ error: "You must be logged in." }, { status: 401 }); await connectToDatabase(); const applications = await Application.find({ user: user.userId }).populate("opportunity").sort({ appliedAt: -1 }); return NextResponse.json({ applications: applications.filter((application) => application.opportunity) }); } catch (error) { console.error("Get applications error:", error); return NextResponse.json({ error: "Unable to load applications." }, { status: 500 }); } }
+export async function POST(request) { try { const user = await getCurrentUser(); if (!user) return NextResponse.json({ error: "You must be logged in." }, { status: 401 }); const { opportunityId, status = "Applied" } = await request.json(); if (!mongoose.Types.ObjectId.isValid(opportunityId)) return NextResponse.json({ error: "Please provide a valid opportunity." }, { status: 400 }); if (!["Applied", "Interview", "Rejected", "Accepted"].includes(status)) return NextResponse.json({ error: "Please provide a valid application status." }, { status: 400 }); await connectToDatabase(); if (!await Opportunity.exists({ _id: opportunityId })) return NextResponse.json({ error: "Opportunity not found." }, { status: 404 }); const application = await Application.create({ user: user.userId, opportunity: opportunityId, status }); return NextResponse.json({ application }, { status: 201 }); } catch (error) { if (error.code === 11000) return NextResponse.json({ error: "You already have an application for this opportunity." }, { status: 409 }); console.error("Create application error:", error); return NextResponse.json({ error: "Unable to create application." }, { status: 500 }); } }
